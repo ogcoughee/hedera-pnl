@@ -223,7 +223,7 @@ function csv(){const L=filtered().reverse();const h=['date_utc','type','sent','r
  return[h.join(','),...L.map(r=>[new Date(r.ms).toISOString(),r.type,legs(r.outs),legs(r.ins),r.vU??'',r.vH??'',r.rU??'',r.rH??'',r.vU&&r.vH?r.vU/r.vH:'',(r.est?'est ':'')+(r.approx?'approx':''),`https://hashscan.io/mainnet/transaction/${r.ts}`].map(q).join(','))].join('\n')}
 
 function parseAcc(s){return[...new Set((s.match(/0\.0\.\d+/g)||[]))]}
-$('#f').addEventListener('submit',async e=>{e.preventDefault();const A=parseAcc($('#acc').value);if(!A.length){status('Enter at least one account ID like 0.0.1234567.');return}
+$('#f').addEventListener('submit',async e=>{e.preventDefault();const A=parseAcc($('#acc').value);if(!A.length){status('Enter at least one account ID in 0.0.x format.');return}
  try{localStorage.setItem('hpnl',JSON.stringify({a:A,r:$('#range').value,m:$('#recv').value}))}catch(x){}
  location.hash=A.join('-').replace(/\./g,'_');
  $('#go').disabled=true;status('Starting…',5);let step=5;
