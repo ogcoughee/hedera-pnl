@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hedera swap P&amp;L</title>
+<meta name="claude:search" content="A wallet tool for the Hedera network: enter one or more account IDs and it pulls the full transaction history from the public mirror node, finds every token swap, prices it in USD and HBAR, and works out realized and unrealized profit and loss per token with average cost. Black and white monograph look with a yellow accent, sortable tables and CSV export. Similar to a portfolio tracker or crypto tax helper.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1a1a19);--ink:light-dark(#111,#eeeeea);--mute:light-dark(#5c5c58,#a3a39d);--plane:light-dark(#d8d8d4,#2a2a28);--line:light-dark(#c4c4bf,#3a3a37);--acc:#ffe600;--up:light-dark(#0b6b2f,#5fd38a);--dn:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-weight:500;line-height:1.05;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+.scroll{overflow-x:auto}
+a{color:inherit}
+.up{color:var(--up)}.dn{color:var(--dn)}.mute{color:var(--mute)}
+button,select,input,textarea{font:inherit;font-size:16px;color:var(--ink)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+header{border-bottom:1px solid var(--line)}
+header .wrap{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding-block:18px;flex-wrap:wrap}
+header b{font-weight:700;letter-spacing:-.01em}
+header span{color:var(--mute);font-size:14px}
+.hero{background:var(--plane)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:40px;padding-block:44px}
+.hero h1{font-size:clamp(32px,5vw,52px)}
+.hero p{max-width:60ch;color:var(--mute);margin:14px 0 0}
+form{display:grid;gap:14px;align-content:start}
+label{font-size:14px;font-weight:500;display:grid;gap:6px}
+textarea,select,input{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:10px 12px;min-height:44px;width:100%}
+textarea{min-height:88px;resize:vertical;font-variant-numeric:tabular-nums}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.go{background:var(--ink);color:var(--bg);border:0;border-radius:4px;min-height:48px;font-weight:700;cursor:pointer}
+.go:disabled{opacity:.5;cursor:wait}
+#status{font-size:14px;min-height:22px}
+#bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:var(--acc)}
+@media(max-width:820px){.hero .wrap{grid-template-columns:minmax(0,1fr);gap:24px;padding-block:28px}}
+</style>
+<header><div class="wrap"><b>Hedera swap P&amp;L</b><span>Data: Hedera mirror node · CoinGecko · DexScreener</span></div></header>
+<section class="hero"><div class="wrap">
+<div>
+<h1>Every swap, priced, with profit and loss per token.</h1>
+<p>Paste one or more Hedera account IDs. Wallets listed together are treated as one portfolio, so moving tokens between them is not a buy or a sell. Nothing is sent anywhere except public data requests; this page runs entirely in your browser.</p>
+</div>
+<form id="f">
+<label>Account IDs <textarea id="acc" placeholder="Account IDs in 0.0.x format, separated by commas" spellcheck="false"></textarea></label>
+<div class="row2">
+<label>History <select id="range"><option value="0">All history</option><option value="365">Last 365 days</option><option value="90">Last 90 days</option><option value="30">Last 30 days</option></select></label>
+<label>Tokens received by transfer <select id="recv"><option value="avg">Take current average cost</option><option value="zero">Count at zero cost</option></select></label>
+</div>
+<button class="go" id="go" type="submit">Run</button>
+<div id="bar"><i></i></div>
+<div id="status" class="mute">Enter an account to begin.</div>
+</form>
+</div></section>
+
+<style>
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--line)}
+.fig{padding:22px 20px;border-inline-end:1px solid var(--line)}
+.fig:last-child{border:0}
+.fig small{display:block;font-size:14px;color:var(--mute)}
+.fig b{display:block;font-size:clamp(24px,3.4vw,38px);font-weight:500;line-height:1.1;font-variant-numeric:tabular-nums;margin-top:6px}
+.fig.key b{box-shadow:inset 0 -.35em 0 var(--acc);display:inline-block}
+.bar2{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:18px 0 8px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.seg button{border:0;background:none;padding:8px 14px;min-height:44px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+@media(max-width:760px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}.fig:nth-child(2){border-inline-end:0}.fig:nth-child(-n+2){border-bottom:1px solid var(--line)}}
+</style>
+<section id="out" hidden>
+<div class="wrap">
+<div class="bar2"><h2 id="who" style="font-size:22px"></h2>
+<div class="seg" role="group" aria-label="Currency"><button type="button" data-c="usd" aria-pressed="true">USD</button><button type="button" data-c="hbar" aria-pressed="false">HBAR</button></div></div>
+</div>
+<div class="wrap"><div class="figs" id="figs"></div></div>
+
+<style>
+h2.sec{font-size:clamp(24px,3vw,32px);padding:36px 0 14px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-size:13px;font-weight:500;color:var(--mute);cursor:pointer;user-select:none}
+th[aria-sort]::after{content:" ↓"}th[aria-sort=ascending]::after{content:" ↑"}
+td.l,th.l{text-align:left;white-space:normal}
+.flag{font-size:12px;background:var(--acc);color:#111;border-radius:3px;padding:1px 5px;margin-inline-start:6px}
+.tools{display:flex;gap:10px;flex-wrap:wrap;align-items:end;padding-bottom:12px}
+.tools label{min-width:150px;flex:1}
+.btn{border:1px solid var(--line);background:var(--bg);border-radius:4px;min-height:44px;padding:0 16px;cursor:pointer}
+.more{display:block;margin:16px auto}
+</style>
+<div class="wrap">
+<h2 class="sec">By token</h2>
+<div class="scroll"><table id="tt"></table></div>
+<p class="mute" style="font-size:14px">Average-cost method. "Unknown cost" marks tokens that arrived without a priced swap (a transfer from outside the listed wallets); those count at zero or the running average, as chosen above. Prices now come from the deepest DexScreener pool, otherwise from your last trade.</p>
+
+<h2 class="sec">Activity</h2>
+<div class="tools">
+<label>Type <select id="ft"><option value="">Swaps</option><option value="*">Everything</option><option>Swap</option><option>Received</option><option>Sent</option><option>Reward</option><option>Swap fee</option><option>Staking reward</option></select></label>
+<label>Token <select id="fk"><option value="">Any token</option></select></label>
+<button class="btn" id="csv" type="button">Download CSV</button>
+<button class="btn" id="cp" type="button">Copy CSV</button>
+</div>
+<div class="scroll"><table id="at" class="stack"></table></div>
+<button class="btn more" id="more" type="button" hidden>Show more</button>
+<p class="mute" style="font-size:14px;padding-bottom:40px">Swap prices come from the swap itself in HBAR or USDC, converted with CoinGecko's HBAR/USD history (hourly for 90 days, daily for a year). Swaps older than a year use the oldest price available and are marked "approx". Token-for-token swaps without HBAR or USDC are valued from the last known price and marked "est." HashPack swap fees and PACK cashback are shown as their own rows. LP positions and NFTs are not included.</p>
+</div>
+</section>
+
+<script>
+{
+const MN='https://mainnet.mirrornode.hedera.com',API=MN+'/api/v1',WH='0.0.1456986',USDC='0.0.456858',HB='HBAR',PACKR='0.0.5740506';
+const REWARD_FROM=new Set(['0.0.800','0.0.610168']);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function j(u){for(let i=0;i<4;i++){try{const r=await fetch(u);if(r.status===429||r.status>=500){await sleep(800*(i+1));continue}if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}catch(e){if(i===3)throw e;await sleep(600*(i+1))}}}
+async function txs(acct,from,prog){let u=`${API}/transactions?account.id=${acct}&limit=100&order=asc`+(from?`&timestamp=gte:${from}`:''),out=[];while(u){const r=await j(u);out.push(...(r.transactions||[]));prog(acct,out.length);u=r.links&&r.links.next?MN+r.links.next:null}return out}
+const meta={HBAR:{sym:'HBAR',dec:8,name:'HBAR'}};
+async function tok(id){if(meta[id])return meta[id];const t=await j(`${API}/tokens/${id}`);return meta[id]={sym:t.symbol||id,name:t.name||id,dec:+t.decimals||0,nft:t.type==='NON_FUNGIBLE_UNIQUE'}}
+async function hbarSeries(){const s=[];for(const d of [365,90]){try{const c=await j(`https://api.coingecko.com/api/v3/coins/hedera-hashgraph/market_chart?vs_currency=usd&days=${d}`);s.push(...c.prices)}catch(e){}}s.sort((a,b)=>a[0]-b[0]);return s}
+function pxAt(S,ms){if(!S.length)return null;let lo=0,hi=S.length-1;if(ms<=S[0][0])return S[0][1];if(ms>=S[hi][0])return S[hi][1];while(hi-lo>1){const m=(lo+hi)>>1;S[m][0]<=ms?lo=m:hi=m}return(ms-S[lo][0]<S[hi][0]-ms?S[lo]:S[hi])[1]}
+const addr=id=>'0x'+(+id.split('.')[2]).toString(16).padStart(40,'0');
+async function nowPrices(ids){const out={};const L=ids.filter(i=>i!==HB&&i!==USDC);for(let i=0;i<L.length;i+=30){const ch=L.slice(i,i+30);try{const r=await j('https://api.dexscreener.com/tokens/v1/hedera/'+ch.map(addr).join(','));for(const p of r||[]){for(const side of['baseToken','quoteToken']){const a=(p[side].address||'').toLowerCase();const id=ch.find(x=>addr(x)===a);if(!id)continue;const liq=(p.liquidity&&p.liquidity.usd)||0;let usd=null;if(side==='baseToken')usd=+p.priceUsd;else if(+p.priceNative>0)usd=+p.priceUsd/+p.priceNative;if(usd&&(!out[id]||liq>out[id].liq))out[id]={usd,liq}}}}catch(e){}}return out}
+
+async function run(accts,opt,prog){
+ const P=new Set(accts),mode=opt.recv;
+ const recs=new Map();
+ for(const a of accts){const L=await txs(a,opt.from,(x,n)=>prog(`Loading ${x}: ${n.toLocaleString()} transactions`));for(const t of L)recs.set(t.consensus_timestamp+'|'+t.transaction_id+'|'+t.nonce,t)}
+ const G=new Map();for(const t of recs.values()){if(t.result!=='SUCCESS')continue;const k=t.transaction_id;if(!G.has(k))G.set(k,[]);G.get(k).push(t)}
+ prog('Loading HBAR price history');const S=await hbarSeries();
+ const ids=new Set();for(const t of recs.values())for(const z of t.token_transfers||[])if(P.has(z.account))ids.add(z.token_id);
+ const ia=[...ids];for(let i=0;i<ia.length;i+=6){prog(`Reading token details ${i}/${ia.length}`);await Promise.all(ia.slice(i,i+6).map(id=>tok(id).catch(()=>meta[id]={sym:id,name:id,dec:0})))}
+ const groups=[...G.values()].map(rs=>{rs.sort((a,b)=>a.consensus_timestamp.localeCompare(b.consensus_timestamp));const p=rs.find(r=>!r.parent_consensus_timestamp)||rs[0];
+  const d={},payer=p.transaction_id.split('-')[0];let fee=0,rew=0;const from=new Set();
+  for(const r of rs){for(const z of r.transfers||[]){if(P.has(z.account))d[HB]=(d[HB]||0)+z.amount;else if(z.amount<0)from.add(z.account)}
+   for(const z of r.staking_reward_transfers||[])if(P.has(z.account))rew+=z.amount;
+   if(P.has(payer))fee+=r.charged_tx_fee||0;
+   for(const z of r.token_transfers||[]){if(P.has(z.account)){const k=z.token_id===WH?HB:z.token_id;d[k]=(d[k]||0)+z.amount}else if(z.amount<0)from.add(z.account)}}
+  d[HB]=(d[HB]||0)+fee-rew;
+  const legs=[];for(const[k,v]of Object.entries(d)){if(!v)continue;const m=meta[k]||{dec:0,sym:k};if(m.nft)continue;const q=v/10**m.dec;if(k===HB&&Math.abs(q)<0.05)continue;legs.push({id:k,q})}
+  return{ts:p.consensus_timestamp,ms:parseFloat(p.consensus_timestamp)*1000,legs,rew:rew/1e8,fee:fee/1e8,from:[...from]}}).sort((a,b)=>a.ms-b.ms);
+ const pos={},lastH={},rows=[];let fees=0;
+ const P0=k=>pos[k]||(pos[k]={qty:0,cU:0,cH:0,unk:0,rU:0,rH:0,incU:0,incH:0,bq:0,sq:0});
+ const isCash=k=>k===HB||k===USDC;const earliest=S.length?S[0][0]:Infinity;
+ const take=(p,q)=>{const a=p.qty>0?Math.min(1,q/p.qty):0;const cU=p.cU*a,cH=p.cH*a;p.cU-=cU;p.cH-=cH;p.qty=Math.max(0,p.qty-q);if(p.qty<1e-9){p.qty=0;p.cU=0;p.cH=0;p.unk=0}else p.unk=Math.min(p.unk,p.qty);return[cU,cH]};
+ for(const g of groups){const hp=pxAt(S,g.ms);const approx=g.ms<earliest-86400e3;fees+=g.fee;
+  if(g.rew>0)rows.push({ms:g.ms,ts:g.ts,type:'Staking reward',outs:[],ins:[{id:HB,q:g.rew}],vH:g.rew,vU:hp?g.rew*hp:null});
+  const outs=g.legs.filter(l=>l.q<0).map(l=>({id:l.id,q:-l.q})),ins=g.legs.filter(l=>l.q>0);
+  if(!outs.length&&!ins.length)continue;
+  const valH=l=>l.id===HB?l.q:l.id===USDC?(hp?l.q/hp:null):(lastH[l.id]!=null?l.q*lastH[l.id]:null);
+  if(g.from.includes(PACKR)){
+   for(const l of ins){if(isCash(l.id))continue;const p=P0(l.id);const v=valH(l);p.qty+=l.q;if(v!=null){p.cH+=v;p.cU+=v*(hp||0);p.incH+=v;p.incU+=v*(hp||0)}else p.unk+=l.q}
+   const fh=outs.filter(l=>l.id===HB).reduce((s,l)=>s+l.q,0);fees+=fh;
+   rows.push({ms:g.ms,ts:g.ts,type:'Swap fee',outs,ins,vH:fh||null,vU:fh&&hp?fh*hp:null,approx});continue}
+  if(outs.length&&ins.length){
+   const cashSide=outs.some(l=>isCash(l.id))?outs:ins.some(l=>isCash(l.id))?ins:null;let vH=null,est=false;
+   if(cashSide)vH=cashSide.filter(l=>isCash(l.id)).reduce((s,l)=>s+(valH(l)||0),0);
+   else{const k=[...outs,...ins].map(valH).filter(v=>v!=null);if(k.length){vH=Math.max(...k);est=true}}
+   const vU=vH!=null&&hp?vH*hp:null;let rU=0,rH=0,hasR=false;
+   const alloc=side=>{const nc=side.filter(l=>!isCash(l.id));const kv=nc.map(valH);const tot=kv.reduce((s,v)=>s+(v||0),0);return nc.map((l,i)=>({l,f:tot>0&&kv[i]!=null?kv[i]/tot:(i===0?1:0)}))};
+   if(vH!=null){
+    for(const{l,f}of alloc(outs)){const p=P0(l.id);const sH=vH*f,sU=(vU||0)*f;const[cU,cH]=take(p,l.q);rU+=sU-cU;rH+=sH-cH;hasR=true;p.rU+=sU-cU;p.rH+=sH-cH;p.sq+=l.q;if(l.q>0)lastH[l.id]=sH/l.q}
+    for(const{l,f}of alloc(ins)){const p=P0(l.id);const bH=vH*f,bU=(vU||0)*f;p.qty+=l.q;p.cU+=bU;p.cH+=bH;p.bq+=l.q;if(l.q>0)lastH[l.id]=bH/l.q}}
+   else{for(const l of outs)if(!isCash(l.id)){const p=P0(l.id);take(p,l.q);p.sq+=l.q}for(const l of ins)if(!isCash(l.id)){const p=P0(l.id);p.qty+=l.q;p.unk+=l.q;p.bq+=l.q}}
+   rows.push({ms:g.ms,ts:g.ts,type:'Swap',outs,ins,vU,vH,est,approx,rU:hasR?rU:null,rH:hasR?rH:null});
+  }else if(ins.length){const isRew=g.from.some(f=>REWARD_FROM.has(f));
+   for(const l of ins){if(isCash(l.id))continue;const p=P0(l.id);const v=valH(l);
+    if(isRew){p.qty+=l.q;if(v!=null){p.cH+=v;p.cU+=v*(hp||0);p.incH+=v;p.incU+=v*(hp||0)}else p.unk+=l.q}
+    else if(mode==='avg'&&p.qty>0){p.cU+=p.cU/p.qty*l.q;p.cH+=p.cH/p.qty*l.q;p.qty+=l.q;p.unk+=l.q}
+    else{p.qty+=l.q;p.unk+=l.q}}
+   const v=ins.reduce((s,l)=>{const x=valH(l);return x==null?s:s+x},0);
+   rows.push({ms:g.ms,ts:g.ts,type:isRew?'Reward':'Received',outs:[],ins,vH:v||null,vU:v&&hp?v*hp:null,cp:g.from.filter(f=>!/^0\.0\.\d{1,3}$/.test(f)).slice(0,2),approx});
+  }else{for(const l of outs)if(!isCash(l.id))take(P0(l.id),l.q);
+   const v=outs.reduce((s,l)=>{const x=valH(l);return x==null?s:s+x},0);
+   rows.push({ms:g.ms,ts:g.ts,type:'Sent',outs,ins:[],vH:v||null,vU:v&&hp?v*hp:null,approx})}
+ }
+ prog('Getting current prices');const live=await nowPrices(Object.keys(pos));const hNow=S.length?S[S.length-1][1]:null;
+ const sum=Object.entries(pos).filter(([id,p])=>p.qty>0||p.bq>0||p.sq>0).map(([id,p])=>{const m=meta[id]||{sym:id};const lu=live[id]?live[id].usd:(lastH[id]!=null&&hNow?lastH[id]*hNow:null);const val=lu!=null?p.qty*lu:null;return{id,sym:m.sym,name:m.name,...p,px:lu,pxSrc:live[id]?'pool':'last trade',val,valH:val!=null&&hNow?val/hNow:null,uU:val!=null?val-p.cU:null,uH:val!=null&&hNow?val/hNow-p.cH:null}});
+ return{rows,sum,hNow,earliest,fees,n:recs.size}}
+
+/* ---------- UI ---------- */
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let R=null,cur='usd',shown=200,sortT={k:'val',d:-1};
+const sym=id=>(meta[id]||{}).sym||id;
+const num=(n,d)=>{if(n==null||!isFinite(n))return'–';const a=Math.abs(n);const dd=d!=null?d:a>=1000?0:a>=1?2:a>=0.01?4:6;return n.toLocaleString(undefined,{maximumFractionDigits:dd,minimumFractionDigits:0})};
+const sig=n=>{if(n==null||!isFinite(n))return'–';const a=Math.abs(n);return a>=1?n.toLocaleString(undefined,{maximumFractionDigits:4}):n.toPrecision(3)};
+const money=n=>n==null||!isFinite(n)?'–':cur==='usd'?(n<0?'−$':'$')+num(Math.abs(n),Math.abs(n)>=100?0:2):(n<0?'−':'')+num(Math.abs(n),0)+' ℏ';
+const pl=n=>n==null?'<span class="mute">–</span>':`<span class="${n>=0?'up':'dn'}">${n>=0?'+':''}${money(n)}</span>`;
+const legs=L=>L.map(l=>`${num(l.q)} ${esc(sym(l.id))}`).join(' + ');
+const status=(t,f)=>{$('#status').textContent=t;if(f!=null)$('#bar i').style.width=f+'%'};
+
+function figs(){const s=R.sum;const U=cur==='usd';const k=U?['rU','uU','val','incU']:['rH','uH','valH','incH'];const t=i=>s.reduce((a,x)=>a+(x[k[i]]||0),0);
+ const sw=R.rows.filter(r=>r.type==='Swap').length;
+ const F=[['Realized P&L',pl(t(0)),1],['Unrealized P&L',pl(t(1))],['Token value now',money(t(2))],['Swaps',sw.toLocaleString()+` <span class="mute" style="font-size:.5em">${num(R.fees,0)} ℏ fees</span>`]];
+ $('#figs').innerHTML=F.map(([a,b,key])=>`<div class="fig${key?' key':''}"><small>${a}</small><b>${b}</b></div>`).join('')}
+
+function tokens(){const U=cur==='usd';const cols=[['sym','Token'],['qty','Held'],['avg','Avg cost / token'],['px','Price now'],['val','Value'],[U?'uU':'uH','Unrealized'],[U?'rU':'rH','Realized'],[U?'incU':'incH','Rewards']];
+ const L=R.sum.map(s=>({...s,avg:s.qty>0&&s.cU>0?(U?s.cU:s.cH)/s.qty:null,val:U?s.val:s.valH,px:U?s.px:(s.px!=null&&R.hNow?s.px/R.hNow:null)}));
+ const k=sortT.k;L.sort((a,b)=>k==='sym'?a.sym.localeCompare(b.sym)*sortT.d*-1:((a[k]??-1e18)-(b[k]??-1e18))*sortT.d);
+ $('#tt').innerHTML=`<thead><tr>${cols.map(([c,n])=>`<th data-k="${c}"${c===k?` aria-sort="${sortT.d>0?'ascending':'descending'}"`:''}>${n}</th>`).join('')}</tr></thead><tbody>`+
+ L.map(s=>`<tr><td title="${esc(s.name)} · ${s.id}"><a href="https://hashscan.io/mainnet/token/${s.id}" target="_blank" rel="noopener">${esc(s.sym)}</a>${s.unk>0.5?'<span class="flag">unknown cost</span>':''}</td><td>${num(s.qty)}</td><td>${s.avg==null?'–':(U?'$':'')+sig(s.avg)+(U?'':' ℏ')}</td><td title="from ${s.pxSrc}">${s.px==null?'–':(U?'$':'')+sig(s.px)+(U?'':' ℏ')}</td><td>${money(s.val)}</td><td>${pl(U?s.uU:s.uH)}</td><td>${s.sq>0?pl(U?s.rU:s.rH):'<span class="mute">–</span>'}</td><td>${(U?s.incU:s.incH)?money(U?s.incU:s.incH):'–'}</td></tr>`).join('')+'</tbody>'}
+
+function filtered(){const t=$('#ft').value,k=$('#fk').value;return R.rows.filter(r=>(t==='*'||(t?r.type===t:r.type==='Swap'))&&(!k||r.outs.some(l=>l.id===k)||r.ins.some(l=>l.id===k))).slice().reverse()}
+function activity(){const U=cur==='usd';const L=filtered();
+ $('#at').innerHTML=`<thead><tr><th class="l">Date</th><th class="l">Type</th><th class="l">Sent</th><th class="l">Received</th><th>Price / token</th><th>Value</th><th>P&amp;L</th><th></th></tr></thead><tbody>`+
+ L.slice(0,shown).map(r=>{const tk=[...r.outs,...r.ins].find(l=>l.id!==HB&&l.id!==USDC);const v=U?r.vU:r.vH;const p=r.type==='Swap'&&tk&&v!=null?v/tk.q:null;
+  const note=(r.est?' est.':'')+(r.approx?' approx':'');
+  return`<tr><td class="l">${new Date(r.ms).toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</td><td class="l">${r.type}${r.cp&&r.cp.length?`<br><span class="mute" style="font-size:13px">from ${r.cp.map(esc).join(', ')}</span>`:''}</td><td class="l">${legs(r.outs)}</td><td class="l">${legs(r.ins)}</td><td>${p==null?'–':(U?'$':'')+sig(p)+(U?'':' ℏ')}${p!=null&&tk?`<span class="mute" style="font-size:12px"> ${esc(sym(tk.id))}</span>`:''}</td><td>${money(v)}<span class="mute" style="font-size:12px">${note}</span></td><td>${r.type==='Swap'?pl(U?r.rU:r.rH):'<span class="mute">–</span>'}</td><td><a href="https://hashscan.io/mainnet/transaction/${r.ts}" target="_blank" rel="noopener">HashScan</a></td></tr>`}).join('')+'</tbody>';
+ $('#more').hidden=L.length<=shown}
+
+function render(){figs();tokens();activity()}
+function csv(){const L=filtered().reverse();const h=['date_utc','type','sent','received','value_usd','value_hbar','pnl_usd','pnl_hbar','hbar_usd','note','transaction'];
+ const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
+ return[h.join(','),...L.map(r=>[new Date(r.ms).toISOString(),r.type,legs(r.outs),legs(r.ins),r.vU??'',r.vH??'',r.rU??'',r.rH??'',r.vU&&r.vH?r.vU/r.vH:'',(r.est?'est ':'')+(r.approx?'approx':''),`https://hashscan.io/mainnet/transaction/${r.ts}`].map(q).join(','))].join('\n')}
+
+function parseAcc(s){return[...new Set((s.match(/0\.0\.\d+/g)||[]))]}
+$('#f').addEventListener('submit',async e=>{e.preventDefault();const A=parseAcc($('#acc').value);if(!A.length){status('Enter at least one account ID like 0.0.1234567.');return}
+ try{localStorage.setItem('hpnl',JSON.stringify({a:A,r:$('#range').value,m:$('#recv').value}))}catch(x){}
+ location.hash=A.join('-').replace(/\./g,'_');
+ $('#go').disabled=true;status('Starting…',5);let step=5;
+ const d=+$('#range').value;const from=d?((Date.now()/1000-d*86400)|0)+'.0':null;
+ try{R=await run(A,{from,recv:$('#recv').value},t=>{step=Math.min(95,step+0.4);status(t,step)});
+  const toks=R.sum.slice().sort((a,b)=>a.sym.localeCompare(b.sym));$('#fk').innerHTML='<option value="">Any token</option>'+toks.map(s=>`<option value="${s.id}">${esc(s.sym)}</option>`).join('');
+  $('#who').textContent=A.join(' + ');shown=200;$('#out').hidden=false;render();
+  status(`Done: ${R.n.toLocaleString()} transaction records, ${R.rows.length.toLocaleString()} activity rows.`+(R.rows.some(r=>r.approx)?' Some rows are older than the price history and are approximate.':''),100);
+ }catch(err){status('Something went wrong: '+err.message+'. Try again in a minute.',0)}
+ $('#go').disabled=false});
+document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{cur=b.dataset.c;document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',x===b));if(R)render()}));
+$('#tt').addEventListener('click',e=>{const th=e.target.closest('th');if(!th)return;const k=th.dataset.k;sortT=sortT.k===k?{k,d:-sortT.d}:{k,d:-1};tokens()});
+$('#ft').addEventListener('change',()=>{shown=200;activity()});$('#fk').addEventListener('change',()=>{shown=200;activity()});
+$('#more').addEventListener('click',()=>{shown+=200;activity()});
+$('#csv').addEventListener('click',()=>{if(!R)return;const b=new Blob([csv()],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='hedera-pnl.csv';document.body.appendChild(a);a.click();a.remove()});
+$('#cp').addEventListener('click',async()=>{if(!R)return;try{await navigator.clipboard.writeText(csv());status('CSV copied.')}catch(x){status('Copy was blocked by the browser; use Download CSV.')}});
+let saved=null;try{saved=JSON.parse(localStorage.getItem('hpnl')||'null')}catch(x){}
+const fromHash=location.hash.length>1?location.hash.slice(1).replace(/_/g,'.').split('-').filter(x=>/^0\.0\.\d+$/.test(x)):[];
+if(fromHash.length){$('#acc').value=fromHash.join(', ');$('#f').requestSubmit()}
+else if(saved){$('#acc').value=saved.a.join(', ');$('#range').value=saved.r;$('#recv').value=saved.m}
+}
+</script>
+</body>
+</html>
