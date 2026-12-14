@@ -45,6 +45,7 @@ textarea{min-height:88px;resize:vertical;font-variant-numeric:tabular-nums}
 #status{font-size:14px;min-height:22px}
 #bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}
 #bar i{display:block;height:100%;width:0;background:var(--acc)}
+.hero p.safe{color:var(--ink);border-inline-start:6px solid var(--acc);padding-inline-start:12px}
 @media(max-width:820px){.hero .wrap{grid-template-columns:minmax(0,1fr);gap:24px;padding-block:28px}}
 </style>
 <header><div class="wrap"><b>Hedera swap P&amp;L</b><span>Data: Hedera mirror node · CoinGecko · DexScreener</span></div></header>
@@ -52,6 +53,7 @@ textarea{min-height:88px;resize:vertical;font-variant-numeric:tabular-nums}
 <div>
 <h1>Every swap, priced, with profit and loss per token.</h1>
 <p>Paste one or more Hedera account IDs. Wallets listed together are treated as one portfolio, so moving tokens between them is not a buy or a sell. Nothing is sent anywhere except public data requests; this page runs entirely in your browser.</p>
+<p class="safe"><b>This tool never asks you to connect a wallet, sign anything, or enter a seed phrase or private key.</b> It only needs a public account ID. The official page is ogcoughee.github.io/hedera-pnl; treat any copy that asks for more as a scam.</p>
 </div>
 <form id="f">
 <label>Account IDs <textarea id="acc" placeholder="Account IDs in 0.0.x format, separated by commas" spellcheck="false"></textarea></label>
