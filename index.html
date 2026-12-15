@@ -48,7 +48,7 @@ textarea{min-height:88px;resize:vertical;font-variant-numeric:tabular-nums}
 .hero p.safe{color:var(--ink);border-inline-start:6px solid var(--acc);padding-inline-start:12px}
 @media(max-width:820px){.hero .wrap{grid-template-columns:minmax(0,1fr);gap:24px;padding-block:28px}}
 </style>
-<header><div class="wrap"><b>Hedera swap P&amp;L</b><span>Data: Hedera mirror node · CoinGecko · DexScreener</span></div></header>
+<header><div class="wrap"><b>Hedera swap P&amp;L</b><span>Data: Hedera mirror node · CoinGecko · Coinbase · DexScreener</span></div></header>
 <section class="hero"><div class="wrap">
 <div>
 <h1>Every swap, priced, with profit and loss per token.</h1>
@@ -56,7 +56,7 @@ textarea{min-height:88px;resize:vertical;font-variant-numeric:tabular-nums}
 <p class="safe"><b>This tool never asks you to connect a wallet, sign anything, or enter a seed phrase or private key.</b> It only needs a public account ID. The official page is ogcoughee.github.io/hedera-pnl; treat any copy that asks for more as a scam.</p>
 </div>
 <form id="f">
-<label>Account IDs <textarea id="acc" placeholder="Account IDs in 0.0.x format, separated by commas" spellcheck="false"></textarea></label>
+<label>Account IDs <textarea id="acc" autocomplete="off" placeholder="Account IDs in 0.0.x format, separated by commas" spellcheck="false"></textarea></label>
 <div class="row2">
 <label>History <select id="range"><option value="0">All history</option><option value="365">Last 365 days</option><option value="90">Last 90 days</option><option value="30">Last 30 days</option></select></label>
 <label>Tokens received by transfer <select id="recv"><option value="avg">Take current average cost</option><option value="zero">Count at zero cost</option></select></label>
@@ -108,14 +108,14 @@ td.l,th.l{text-align:left;white-space:normal}
 
 <h2 class="sec">Activity</h2>
 <div class="tools">
-<label>Type <select id="ft"><option value="">Swaps</option><option value="*">Everything</option><option>Swap</option><option>Received</option><option>Sent</option><option>Reward</option><option>Swap fee</option><option>Staking reward</option></select></label>
+<label>Type <select id="ft"><option value="">Swaps</option><option value="*">Everything</option><option>Swap</option><option>Received</option><option>Sent</option><option>Reward</option><option>Swap fee</option><option>Liquidity</option><option>Staking reward</option></select></label>
 <label>Token <select id="fk"><option value="">Any token</option></select></label>
 <button class="btn" id="csv" type="button">Download CSV</button>
 <button class="btn" id="cp" type="button">Copy CSV</button>
 </div>
 <div class="scroll"><table id="at" class="stack"></table></div>
 <button class="btn more" id="more" type="button" hidden>Show more</button>
-<p class="mute" style="font-size:14px;padding-bottom:40px">Swap prices come from the swap itself in HBAR or USDC, converted with CoinGecko's HBAR/USD history (hourly for 90 days, daily for a year). Swaps older than a year use the oldest price available and are marked "approx". Token-for-token swaps without HBAR or USDC are valued from the last known price and marked "est." HashPack swap fees and PACK cashback are shown as their own rows. LP positions and NFTs are not included.</p>
+<p class="mute" style="font-size:14px;padding-bottom:40px">Swap prices come from the swap itself in HBAR or USDC, converted with CoinGecko's HBAR/USD history (hourly for 90 days, daily for a year). Swaps older than that use Coinbase's daily HBAR/USD; anything before that data starts is marked "approx". Token-for-token swaps are valued from the HBAR or USDC hop inside the swap route; if the route has none, from the most recent known price, marked "est." HashPack swap fees and PACK cashback are shown as their own rows. Adding or removing liquidity and claiming farm rewards show as Liquidity rows: tokens leave at cost and return like a transfer, with no profit or loss. LP positions and NFTs are not valued.</p>
 </div>
 </section>
 
@@ -127,8 +127,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function j(u){for(let i=0;i<4;i++){try{const r=await fetch(u);if(r.status===429||r.status>=500){await sleep(800*(i+1));continue}if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}catch(e){if(i===3)throw e;await sleep(600*(i+1))}}}
 async function txs(acct,from,prog){let u=`${API}/transactions?account.id=${acct}&limit=100&order=asc`+(from?`&timestamp=gte:${from}`:''),out=[];while(u){const r=await j(u);out.push(...(r.transactions||[]));prog(acct,out.length);u=r.links&&r.links.next?MN+r.links.next:null}return out}
 const meta={HBAR:{sym:'HBAR',dec:8,name:'HBAR'}};
+const isLP=id=>{const m=meta[id];return!!m&&(/^ss?LP-|(^|[^a-z])lp([^a-z]|$)/i.test(m.sym||'')||/liquidity|\bLP\b/i.test(m.name||''))};
 async function tok(id){if(meta[id])return meta[id];const t=await j(`${API}/tokens/${id}`);return meta[id]={sym:t.symbol||id,name:t.name||id,dec:+t.decimals||0,nft:t.type==='NON_FUNGIBLE_UNIQUE'}}
-async function hbarSeries(){const s=[];for(const d of [365,90]){try{const c=await j(`https://api.coingecko.com/api/v3/coins/hedera-hashgraph/market_chart?vs_currency=usd&days=${d}`);s.push(...c.prices)}catch(e){}}s.sort((a,b)=>a[0]-b[0]);return s}
+async function hbarSeries(startMs){const s=[];for(const d of [365,90]){try{const c=await j(`https://api.coingecko.com/api/v3/coins/hedera-hashgraph/market_chart?vs_currency=usd&days=${d}`);s.push(...c.prices)}catch(e){}}
+const DAY=864e5;let cgMin=Date.now();for(const x of s)if(x[0]<cgMin)cgMin=x[0];const cb=[];
+for(let t=Math.floor(startMs/DAY)*DAY-DAY;t<cgMin;t+=300*DAY){const e=Math.min(t+300*DAY,cgMin);try{const c=await j(`https://api.exchange.coinbase.com/products/HBAR-USD/candles?granularity=86400&start=${new Date(t).toISOString()}&end=${new Date(e).toISOString()}`);for(const k of c||[])if(k[0]*1000<cgMin)cb.push([k[0]*1000+DAY/2,(k[1]+k[2]+k[3]+k[4])/4])}catch(e){}}
+s.push(...cb);s.sort((a,b)=>a[0]-b[0]);return s}
+const hopOf=(rs,P)=>{let h=0,u=0;for(const r of rs)for(const z of r.token_transfers||[]){if(P.has(z.account)||z.amount<=0)continue;if(z.token_id===WH)h=Math.max(h,z.amount/1e8);else if(z.token_id===USDC)u=Math.max(u,z.amount/1e6)}return h||u?{h,u}:null};
 function pxAt(S,ms){if(!S.length)return null;let lo=0,hi=S.length-1;if(ms<=S[0][0])return S[0][1];if(ms>=S[hi][0])return S[hi][1];while(hi-lo>1){const m=(lo+hi)>>1;S[m][0]<=ms?lo=m:hi=m}return(ms-S[lo][0]<S[hi][0]-ms?S[lo]:S[hi])[1]}
 const addr=id=>'0x'+(+id.split('.')[2]).toString(16).padStart(40,'0');
 async function nowPrices(ids){const out={};const L=ids.filter(i=>i!==HB&&i!==USDC);for(let i=0;i<L.length;i+=30){const ch=L.slice(i,i+30);try{const r=await j('https://api.dexscreener.com/tokens/v1/hedera/'+ch.map(addr).join(','));for(const p of r||[]){for(const side of['baseToken','quoteToken']){const a=(p[side].address||'').toLowerCase();const id=ch.find(x=>addr(x)===a);if(!id)continue;const liq=(p.liquidity&&p.liquidity.usd)||0;let usd=null;if(side==='baseToken')usd=+p.priceUsd;else if(+p.priceNative>0)usd=+p.priceUsd/+p.priceNative;if(usd&&(!out[id]||liq>out[id].liq))out[id]={usd,liq}}}}catch(e){}}return out}
@@ -138,7 +143,7 @@ async function run(accts,opt,prog){
  const recs=new Map();
  for(const a of accts){const L=await txs(a,opt.from,(x,n)=>prog(`Loading ${x}: ${n.toLocaleString()} transactions`));for(const t of L)recs.set(t.consensus_timestamp+'|'+t.transaction_id+'|'+t.nonce,t)}
  const G=new Map();for(const t of recs.values()){if(t.result!=='SUCCESS')continue;const k=t.transaction_id;if(!G.has(k))G.set(k,[]);G.get(k).push(t)}
- prog('Loading HBAR price history');const S=await hbarSeries();
+ prog('Loading HBAR price history');let t0=Date.now();for(const t of recs.values()){const m=parseFloat(t.consensus_timestamp)*1000;if(m<t0)t0=m}const S=await hbarSeries(t0);
  const ids=new Set();for(const t of recs.values())for(const z of t.token_transfers||[])if(P.has(z.account))ids.add(z.token_id);
  const ia=[...ids];for(let i=0;i<ia.length;i+=6){prog(`Reading token details ${i}/${ia.length}`);await Promise.all(ia.slice(i,i+6).map(id=>tok(id).catch(()=>meta[id]={sym:id,name:id,dec:0})))}
  const groups=[...G.values()].map(rs=>{rs.sort((a,b)=>a.consensus_timestamp.localeCompare(b.consensus_timestamp));const p=rs.find(r=>!r.parent_consensus_timestamp)||rs[0];
@@ -149,8 +154,11 @@ async function run(accts,opt,prog){
    for(const z of r.token_transfers||[]){if(P.has(z.account)){const k=z.token_id===WH?HB:z.token_id;d[k]=(d[k]||0)+z.amount}else if(z.amount<0)from.add(z.account)}}
   d[HB]=(d[HB]||0)+fee-rew;
   const legs=[];for(const[k,v]of Object.entries(d)){if(!v)continue;const m=meta[k]||{dec:0,sym:k};if(m.nft)continue;const q=v/10**m.dec;if(k===HB&&Math.abs(q)<0.05)continue;legs.push({id:k,q})}
-  return{ts:p.consensus_timestamp,ms:parseFloat(p.consensus_timestamp)*1000,legs,rew:rew/1e8,fee:fee/1e8,from:[...from]}}).sort((a,b)=>a.ms-b.ms);
- const pos={},lastH={},rows=[];let fees=0;
+  return{id:p.transaction_id,hop:hopOf(rs,P),lp:legs.some(l=>isLP(l.id)),ts:p.consensus_timestamp,ms:parseFloat(p.consensus_timestamp)*1000,legs,rew:rew/1e8,fee:fee/1e8,from:[...from]}}).sort((a,b)=>a.ms-b.ms);
+ const need=groups.filter(g=>!g.hop&&!g.lp&&!g.from.includes(PACKR)&&g.legs.some(l=>l.q<0)&&g.legs.some(l=>l.q>0)&&!g.legs.some(l=>l.id===HB||l.id===USDC));
+ for(let i=0;i<need.length;i+=5){prog(`Tracing token-for-token routes ${i}/${need.length}`);await Promise.all(need.slice(i,i+5).map(async g=>{try{const r=await j(`${API}/transactions/${g.id}`);g.hop=hopOf(r.transactions||[],P)}catch(e){}}))}
+ const pos={},lastH={},lastT={},rows=[];let fees=0;
+ const setP=(id,px,v,ms)=>{const o=lastH[id];if(o!=null&&v<20&&(px>o*5||px<o/5))return;lastH[id]=px;lastT[id]=ms};
  const P0=k=>pos[k]||(pos[k]={qty:0,cU:0,cH:0,unk:0,rU:0,rH:0,incU:0,incH:0,bq:0,sq:0});
  const isCash=k=>k===HB||k===USDC;const earliest=S.length?S[0][0]:Infinity;
  const take=(p,q)=>{const a=p.qty>0?Math.min(1,q/p.qty):0;const cU=p.cU*a,cH=p.cH*a;p.cU-=cU;p.cH-=cH;p.qty=Math.max(0,p.qty-q);if(p.qty<1e-9){p.qty=0;p.cU=0;p.cH=0;p.unk=0}else p.unk=Math.min(p.unk,p.qty);return[cU,cH]};
@@ -159,21 +167,25 @@ async function run(accts,opt,prog){
   const outs=g.legs.filter(l=>l.q<0).map(l=>({id:l.id,q:-l.q})),ins=g.legs.filter(l=>l.q>0);
   if(!outs.length&&!ins.length)continue;
   const valH=l=>l.id===HB?l.q:l.id===USDC?(hp?l.q/hp:null):(lastH[l.id]!=null?l.q*lastH[l.id]:null);
+  if(g.lp){for(const l of outs)if(!isCash(l.id)&&!isLP(l.id))take(P0(l.id),l.q);
+   for(const l of ins)if(!isCash(l.id)&&!isLP(l.id)){const p=P0(l.id);if(mode==='avg'&&p.qty>0){p.cU+=p.cU/p.qty*l.q;p.cH+=p.cH/p.qty*l.q}p.qty+=l.q;p.unk+=l.q}
+   rows.push({ms:g.ms,ts:g.ts,type:'Liquidity',outs,ins,vH:null,vU:null,approx});continue}
   if(g.from.includes(PACKR)){
    for(const l of ins){if(isCash(l.id))continue;const p=P0(l.id);const v=valH(l);p.qty+=l.q;if(v!=null){p.cH+=v;p.cU+=v*(hp||0);p.incH+=v;p.incU+=v*(hp||0)}else p.unk+=l.q}
    const fh=outs.filter(l=>l.id===HB).reduce((s,l)=>s+l.q,0);fees+=fh;
    rows.push({ms:g.ms,ts:g.ts,type:'Swap fee',outs,ins,vH:fh||null,vU:fh&&hp?fh*hp:null,approx});continue}
   if(outs.length&&ins.length){
-   const cashSide=outs.some(l=>isCash(l.id))?outs:ins.some(l=>isCash(l.id))?ins:null;let vH=null,est=false;
+   const cashSide=outs.some(l=>isCash(l.id))?outs:ins.some(l=>isCash(l.id))?ins:null;let vH=null,est=false,route=false;
    if(cashSide)vH=cashSide.filter(l=>isCash(l.id)).reduce((s,l)=>s+(valH(l)||0),0);
-   else{const k=[...outs,...ins].map(valH).filter(v=>v!=null);if(k.length){vH=Math.max(...k);est=true}}
+   else if(g.hop&&(g.hop.h||hp)){vH=g.hop.h||g.hop.u/hp;route=true}
+   else{let best=null,bt=-1;for(const l of[...outs,...ins]){const v=valH(l);if(v!=null&&(lastT[l.id]||0)>bt){best=v;bt=lastT[l.id]||0}}if(best!=null){vH=best;est=true}}
    const vU=vH!=null&&hp?vH*hp:null;let rU=0,rH=0,hasR=false;
    const alloc=side=>{const nc=side.filter(l=>!isCash(l.id));const kv=nc.map(valH);const tot=kv.reduce((s,v)=>s+(v||0),0);return nc.map((l,i)=>({l,f:tot>0&&kv[i]!=null?kv[i]/tot:(i===0?1:0)}))};
    if(vH!=null){
-    for(const{l,f}of alloc(outs)){const p=P0(l.id);const sH=vH*f,sU=(vU||0)*f;const[cU,cH]=take(p,l.q);rU+=sU-cU;rH+=sH-cH;hasR=true;p.rU+=sU-cU;p.rH+=sH-cH;p.sq+=l.q;if(l.q>0)lastH[l.id]=sH/l.q}
-    for(const{l,f}of alloc(ins)){const p=P0(l.id);const bH=vH*f,bU=(vU||0)*f;p.qty+=l.q;p.cU+=bU;p.cH+=bH;p.bq+=l.q;if(l.q>0)lastH[l.id]=bH/l.q}}
+    for(const{l,f}of alloc(outs)){const p=P0(l.id);const sH=vH*f,sU=(vU||0)*f;const[cU,cH]=take(p,l.q);rU+=sU-cU;rH+=sH-cH;hasR=true;p.rU+=sU-cU;p.rH+=sH-cH;p.sq+=l.q;if(l.q>0)setP(l.id,sH/l.q,vH,g.ms)}
+    for(const{l,f}of alloc(ins)){const p=P0(l.id);const bH=vH*f,bU=(vU||0)*f;p.qty+=l.q;p.cU+=bU;p.cH+=bH;p.bq+=l.q;if(l.q>0)setP(l.id,bH/l.q,vH,g.ms)}}
    else{for(const l of outs)if(!isCash(l.id)){const p=P0(l.id);take(p,l.q);p.sq+=l.q}for(const l of ins)if(!isCash(l.id)){const p=P0(l.id);p.qty+=l.q;p.unk+=l.q;p.bq+=l.q}}
-   rows.push({ms:g.ms,ts:g.ts,type:'Swap',outs,ins,vU,vH,est,approx,rU:hasR?rU:null,rH:hasR?rH:null});
+   rows.push({ms:g.ms,ts:g.ts,type:'Swap',outs,ins,vU,vH,est,route,approx,rU:hasR?rU:null,rH:hasR?rH:null});
   }else if(ins.length){const isRew=g.from.some(f=>REWARD_FROM.has(f));
    for(const l of ins){if(isCash(l.id))continue;const p=P0(l.id);const v=valH(l);
     if(isRew){p.qty+=l.q;if(v!=null){p.cH+=v;p.cU+=v*(hp||0);p.incH+=v;p.incU+=v*(hp||0)}else p.unk+=l.q}
@@ -226,8 +238,6 @@ function csv(){const L=filtered().reverse();const h=['date_utc','type','sent','r
 
 function parseAcc(s){return[...new Set((s.match(/0\.0\.\d+/g)||[]))]}
 $('#f').addEventListener('submit',async e=>{e.preventDefault();const A=parseAcc($('#acc').value);if(!A.length){status('Enter at least one account ID in 0.0.x format.');return}
- try{localStorage.setItem('hpnl',JSON.stringify({a:A,r:$('#range').value,m:$('#recv').value}))}catch(x){}
- location.hash=A.join('-').replace(/\./g,'_');
  $('#go').disabled=true;status('Starting…',5);let step=5;
  const d=+$('#range').value;const from=d?((Date.now()/1000-d*86400)|0)+'.0':null;
  try{R=await run(A,{from,recv:$('#recv').value},t=>{step=Math.min(95,step+0.4);status(t,step)});
@@ -242,10 +252,8 @@ $('#ft').addEventListener('change',()=>{shown=200;activity()});$('#fk').addEvent
 $('#more').addEventListener('click',()=>{shown+=200;activity()});
 $('#csv').addEventListener('click',()=>{if(!R)return;const b=new Blob([csv()],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='hedera-pnl.csv';document.body.appendChild(a);a.click();a.remove()});
 $('#cp').addEventListener('click',async()=>{if(!R)return;try{await navigator.clipboard.writeText(csv());status('CSV copied.')}catch(x){status('Copy was blocked by the browser; use Download CSV.')}});
-let saved=null;try{saved=JSON.parse(localStorage.getItem('hpnl')||'null')}catch(x){}
-const fromHash=location.hash.length>1?location.hash.slice(1).replace(/_/g,'.').split('-').filter(x=>/^0\.0\.\d+$/.test(x)):[];
-if(fromHash.length){$('#acc').value=fromHash.join(', ');$('#f').requestSubmit()}
-else if(saved){$('#acc').value=saved.a.join(', ');$('#range').value=saved.r;$('#recv').value=saved.m}
+try{localStorage.removeItem('hpnl')}catch(x){}
+if(location.hash)history.replaceState(null,'',location.pathname+location.search);
 }
 </script>
 </body>
